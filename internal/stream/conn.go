@@ -419,6 +419,7 @@ type Conn struct {
 	fullAt           time.Time
 	connConsumedBase uint64                // what streams since forgotten had consumed
 	forgotten        map[uint64]goneStream // streams forgotten lately
+	goneOrder        []uint64              // ids in forgotten, oldest first
 }
 
 // goneStream is a stream forgotten lately: a peer's is not opened again by a
@@ -1318,7 +1319,7 @@ func (c *Conn) onFrames(frames []frame, now time.Time) {
 				s.mu.Unlock()
 				s.fail(ErrReset)
 			} else {
-				c.givenUp(f.id, now)
+				c.givenUp(f.id)
 			}
 		}
 	}
@@ -1327,11 +1328,11 @@ func (c *Conn) onFrames(frames []frame, now time.Time) {
 // givenUp notes that the peer has reset a stream of its own that nothing was heard of yet. What
 // opens it is late, or lost and still to be rebuilt, and is not to open it: the peer knows of
 // it no more, and it would be here for as long as the connection.
-func (c *Conn) givenUp(id uint64, now time.Time) {
+func (c *Conn) givenUp(id uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, gone := c.forgotten[id]; !gone && (id%2 == 1) != c.cfg.Client {
-		c.forgotten[id] = goneStream{at: now}
+		c.forget(id, 0)
 	}
 }
 
@@ -1349,7 +1350,7 @@ func (c *Conn) peerStream(id uint64) *Stream {
 	if full {
 		// Refused, and said to be; what it sends all the same is given back to the
 		// connection's window (lateData).
-		c.forgotten[id] = goneStream{at: time.Now()}
+		c.forget(id, 0)
 		c.ctrl = append(c.ctrl, ctrlFrame{typ: fReset, id: id, code: 1})
 	}
 	return s
@@ -2549,17 +2550,20 @@ func (c *Conn) reap(candidates []*Stream) {
 			if (id%2 == 1) != c.cfg.Client {
 				c.theirs--
 			}
-			c.forgotten[id] = goneStream{time.Now(), high}
+			c.forget(id, high)
 		}
 	}
-	if len(c.forgotten) > 1024 {
-		cut := time.Now().Add(-time.Minute)
-		for id, g := range c.forgotten {
-			if g.at.Before(cut) {
-				delete(c.forgotten, id)
-			}
-		}
+	for len(c.goneOrder) > 0 && time.Since(c.forgotten[c.goneOrder[0]].at) > time.Minute {
+		delete(c.forgotten, c.goneOrder[0])
+		c.goneOrder = c.goneOrder[1:]
 	}
+}
+
+// forget adds a new entry under c.mu. Stamp it here, not with the receive
+// batch's earlier time, so that entries expire in the order they were added.
+func (c *Conn) forget(id, high uint64) {
+	c.forgotten[id] = goneStream{time.Now(), high}
+	c.goneOrder = append(c.goneOrder, id)
 }
 
 // lateData takes what arrives for a stream forgotten here as read: the peer
