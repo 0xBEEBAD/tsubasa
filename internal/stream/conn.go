@@ -419,6 +419,7 @@ type Conn struct {
 	fullAt           time.Time
 	connConsumedBase uint64                // what streams since forgotten had consumed
 	forgotten        map[uint64]goneStream // streams forgotten lately
+	oldestGone       time.Time             // lower bound on timestamps in forgotten; zero forces a scan
 }
 
 // goneStream is a stream forgotten lately: a peer's is not opened again by a
@@ -1332,6 +1333,10 @@ func (c *Conn) givenUp(id uint64, now time.Time) {
 	defer c.mu.Unlock()
 	if _, gone := c.forgotten[id]; !gone && (id%2 == 1) != c.cfg.Client {
 		c.forgotten[id] = goneStream{at: now}
+		// The receive timestamp may predate the last sweep.
+		if now.Before(c.oldestGone) {
+			c.oldestGone = now
+		}
 	}
 }
 
@@ -2553,12 +2558,21 @@ func (c *Conn) reap(candidates []*Stream) {
 		}
 	}
 	if len(c.forgotten) > 1024 {
-		cut := time.Now().Add(-time.Minute)
+		now := time.Now()
+		cut := now.Add(-time.Minute)
+		// No entry can expire until the oldest is strictly before cut.
+		if !c.oldestGone.Before(cut) {
+			return
+		}
+		oldest := now
 		for id, g := range c.forgotten {
 			if g.at.Before(cut) {
 				delete(c.forgotten, id)
+			} else if g.at.Before(oldest) {
+				oldest = g.at
 			}
 		}
+		c.oldestGone = oldest
 	}
 }
 
