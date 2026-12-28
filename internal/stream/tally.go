@@ -527,21 +527,16 @@ func (c *Conn) passed(l *lane) uint64 {
 }
 
 // flying is how many of the packets ps, in the order they went, are still on their
-// way for all this end knows. (Most have gone by one path.)
+// way for all this end knows: those that no path has passed yet, and of the others each
+// by its own.
 func (c *Conn) flying(ps []*sentPacket) (n int) {
-	// With only one path ever registered, all packets have the same cutoff.
-	// Those still on their way form a suffix in packet number order.
-	if len(c.lanes) == 1 && len(ps) > 0 {
-		cut := c.passed(c.lanes[0])
-		if ps[0].pn >= cut {
-			return len(ps)
-		}
-		if ps[len(ps)-1].pn < cut {
-			return 0
-		}
-		return len(ps) - sort.Search(len(ps), func(i int) bool { return ps[i].pn >= cut })
+	first := c.far.settled
+	for _, w := range c.ways {
+		first = max(first, w)
 	}
-	for i := len(ps) - 1; i >= 0 && ps[i].pn >= c.far.settled; i-- {
+	i := sort.Search(len(ps), func(i int) bool { return ps[i].pn >= first })
+	n = len(ps) - i
+	for i--; i >= 0 && ps[i].pn >= c.far.settled; i-- {
 		if ps[i].pn >= c.passed(ps[i].on) {
 			n++
 		}

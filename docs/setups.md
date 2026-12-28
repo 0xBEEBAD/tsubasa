@@ -106,6 +106,12 @@ server. Several processes to the same server measure nothing of each other.
 For several servers, put them all into one yamabiko: `nodes`, with a lane for
 whatever should go by a particular one.
 
+**A client with two lines of its own** goes out by the one that its default route names. A server
+that is to be reached by the other has a route there for its address, made before yamabiko starts:
+`ip route add 203.0.113.9 via 192.0.2.1 dev wan2`. yamabiko leaves it as it is, and one for a
+network in `route.direct` too. 313.33 takes them out; with that one a table of its own does it:
+`ip route add default via 192.0.2.1 dev wan2 table 100` and `ip rule add to 203.0.113.9 lookup 100`.
+
 ## Machines that reach each other
 
 **A network of your own machines** has them reach each other wherever they are:
