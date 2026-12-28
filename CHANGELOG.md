@@ -15,19 +15,6 @@ the release and that version both.
 
 ## 313.43 — 2026-12-28
 
-A mend of 313.42, which was taken back the evening it came out. It works with any 310, 312 or 313
-at the other end; a server of 313.42 should be updated.
-
-### Fixed
-
-- **A server with `-gateway` is at rest again when nobody uses it.** 313.42 takes a whole processor on a
-  host whose `iptables` is that of nftables, as Debian's and Ubuntu's are: it took its NAT rule out
-  and put it in again, heard that a rule of its own had gone, and began anew, without an end. What its
-  clients sent by UDP had no way out now and then. A rule that is there stays there now, and where
-  somebody else takes ours out they go in again once a second at the most.
-
-## 313.42 — 2026-12-28
-
 It works with any 310, 312 or 313 at the other end. The first point is for two ends of this version.
 
 ### Faster
